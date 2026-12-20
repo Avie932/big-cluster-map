@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
-/* big_map.js - big-cluster-map: the phone's map, big, on the iDrive 7
- * cluster (README.md).
+/* big_map.js - big-cluster-map: the phone's map behind BMW's gauges with
+ * nothing of BMW's over it but its readouts (mode behind), or big over the
+ * rev counter (mode big), on the iDrive 7 cluster (README.md).
  *
  *   node big_map.js                      the service (big-cluster-map.service, as root)
  *   node big_map.js show                 the settings in use, and what was changed in them
- *   node big_map.js set x=700 w=1180 ... change settings (x, y, w, h, safe_margin, frame, enabled, calibrate)
+ *   node big_map.js set mode=big ...     change settings (mode, x, y, w, h, safe_margin, frame, enabled, calibrate)
  *   node big_map.js calibrate on|off     the calibration grid
  *   node big_map.js enable | disable     the big map on or off
  *   node big_map.js reset                back to the defaults
@@ -48,13 +49,15 @@ class BigMap {
         this.d = deps;
         this.cfg = null;
         this.cfgText = null;
-        this.showing = false;   /* the big map hosts the map now */
+        this.showing = false;   /* the map is taken over now */
+        this.shownMode = '';    /* the mode it was taken over in */
         this.debounce = new core.Debounce();
         this.layoutKey = '';    /* the layout last registered: "WxH+margin" */
         this.layoutPending = false;
         this.layoutRetryAt = 0;
         this.cr = null;
         this.frame = 0;
+        this.veil = 0;
         this.grid = 0;
     }
 
@@ -71,11 +74,14 @@ class BigMap {
             visible: false, fs: core.FRAME_FS });
         cr.uniform(this.frame, 'u_size', [c.w, c.h]);
         cr.uniform(this.frame, 'u_line', [c.frame ? 1 : 0]);
+        /* behind: draws nothing, only keeps `panel` on screen */
+        this.veil = cr.effect({ target: 'panel', klass: 'ambient', x: core.VEIL_RECT.x, y: core.VEIL_RECT.y,
+            w: core.VEIL_RECT.w, h: core.VEIL_RECT.h, visible: false, fs: core.VEIL_FS });
         this.grid = cr.effect({ target: 'panel', klass: 'overlay', z: 1000, visible: c.calibrate, fs: core.GRID_FS });
         cr.uniform(this.grid, 'u_rect', [c.x, c.y, c.w, c.h]);
         cr.uniform(this.grid, 'u_limits', [core.LIMITS.left, core.LIMITS.bottom]);
         cr.on('ready', () => {
-            if (!cr.hostLayers || !cr.hostLayout)
+            if (this.cfg.mode === 'big' && (!cr.hostLayers || !cr.hostLayout))
                 this.log('cluster-render is too old for a map hosted in a layout (host_layers ' + (cr.hostLayers ? 1 : 0) +
                     ', host_layout ' + (cr.hostLayout ? 1 : 0) + '): the map stays at its normal size');
         });
@@ -129,7 +135,15 @@ class BigMap {
             this.cr.uniform(this.frame, 'u_size', [c.w, c.h]);
             this.cr.uniform(this.grid, 'u_rect', [c.x, c.y, c.w, c.h]);
             this._registerLayout();
-            if (this.showing) this.cr.host('panel', core.hostFor(c));
+            if (this.showing && this.shownMode === 'big') this.cr.host('panel', core.hostFor(c));
+        }
+        if (old.mode !== c.mode) {
+            this._registerLayout();
+            /* taken over in the old mode: in the new one at once */
+            if (this.showing) {
+                this._show(false);
+                this._show(true);
+            }
         }
         if (old.frame !== c.frame) this.cr.uniform(this.frame, 'u_line', [c.frame ? 1 : 0]);
         if (old.calibrate !== c.calibrate) this.cr.set(this.grid, { visible: c.calibrate });
@@ -142,6 +156,11 @@ class BigMap {
     /* The layout of the rect's shape, registered with Maps on cluster (it
      * reaches the phone at its next connection); again after a failure. */
     _registerLayout() {
+        /* only the big mode hosts the map in a layout */
+        if (this.cfg.mode !== 'big') {
+            this.layoutPending = false;
+            return;
+        }
         const l = core.layoutFor(this.cfg);
         const key = l.w + 'x' + l.h + '+' + this.cfg.safe_margin;
         if (key === this.layoutKey && !this.layoutPending) return;
@@ -162,13 +181,25 @@ class BigMap {
         if (on === this.showing || !this.cr) return;
         this.showing = on;
         if (on) {
-            this.cr.set(this.frame, { visible: true });
-            this.cr.host('panel', core.hostFor(this.cfg));
-            this.log('big map on at ' + this.cfg.x + ',' + this.cfg.y + ' ' + this.cfg.w + 'x' + this.cfg.h);
+            this.shownMode = this.cfg.mode;
+            if (this.shownMode === 'big') {
+                this.cr.set(this.frame, { visible: true });
+                this.cr.host('panel', core.hostFor(this.cfg));
+                this.log('big map on at ' + this.cfg.x + ',' + this.cfg.y + ' ' + this.cfg.w + 'x' + this.cfg.h);
+            } else {
+                this.cr.set(this.veil, { visible: true });
+                this.log('map behind the gauges: the media widget is off the cluster');
+            }
         } else {
-            this.cr.unhost('map');
-            this.cr.set(this.frame, { visible: false });
-            this.log('big map off: the map is back at its normal size');
+            if (this.shownMode === 'big') {
+                this.cr.unhost('map');
+                this.cr.set(this.frame, { visible: false });
+                this.log('big map off: the map is back at its normal size');
+            } else {
+                this.cr.set(this.veil, { visible: false });
+                this.log('map not shown: the cluster puts its media widget back');
+            }
+            this.shownMode = '';
         }
     }
 }

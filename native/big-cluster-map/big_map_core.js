@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 'use strict';
 /* big_map_core.js - the pure part of big-cluster-map: its settings, the map
- * layout they make, when the big map shows, and the shaders. No I/O, so the
- * tests run it as it is. Node 8: no optional chaining, no ??.
+ * layout they make, when the map is taken over, and the shaders. No I/O, so
+ * the tests run it as it is. Node 8: no optional chaining, no ??.
  *
- * The big map is the phone's map hosted on cluster-render's `panel` target
- * (1920x720, over BMW's gauges) in a rect of the driver's choosing, made by
- * Maps on cluster as a map layout of that rect's shape (waze-on-cluster
- * README.md "Map layouts"). Everything outside the rect stays BMW's. */
+ * Two modes:
+ * - behind (the default): the phone's map stays where Maps on cluster draws
+ *   it, in BMW's map area under the gauges, and an invisible layer on
+ *   cluster-render's `panel` target makes the cluster take its media widget
+ *   (slot 0x200) off screen while `panel` shows (cluster-render README.md
+ *   "Preloading"), so the map shows behind both gauges with every BMW
+ *   readout in front.
+ * - big: the phone's map hosted on `panel` (1920x720, over BMW's gauges) in
+ *   a rect of the driver's choosing, made by Maps on cluster as a map layout
+ *   of that rect's shape (waze-on-cluster README.md "Map layouts").
+ *   Everything outside the rect stays BMW's. */
 
 const PANEL_W = 1920;
 const PANEL_H = 720;
@@ -27,8 +34,10 @@ const LIMITS = { left: 600, bottom: 640 };
  * right edge, over the rev counter and the media widget (the cluster takes
  * the widget off screen while `panel` shows, cluster-render README.md
  * "Preloading"), above the bottom bar. */
+const MODES = ['behind', 'big'];
 const DEFAULTS = {
     enabled: true,
+    mode: 'behind',
     x: 700,
     y: 40,
     w: 1180,
@@ -67,8 +76,11 @@ function bool(v, dflt) {
 function normalize(raw) {
     const r = raw && typeof raw === 'object' ? raw : {};
     const notes = [];
+    if (r.mode !== undefined && MODES.indexOf(r.mode) < 0)
+        notes.push('mode ' + r.mode + ' -> ' + DEFAULTS.mode + ': one of ' + MODES.join(', '));
     const cfg = {
         enabled: bool(r.enabled, DEFAULTS.enabled),
+        mode: MODES.indexOf(r.mode) >= 0 ? r.mode : DEFAULTS.mode,
         x: int(r.x, DEFAULTS.x),
         y: int(r.y, DEFAULTS.y),
         w: int(r.w, DEFAULTS.w),
@@ -179,6 +191,18 @@ const FRAME_FS = [
     '}'
 ].join('\n');
 
+/* The behind mode's layer: nothing drawn. While it shows, `panel` is on
+ * screen, so the cluster takes its media widget off and the map under the
+ * gauges shows whole. VEIL_RECT: a corner of the panel, the smallest a layer
+ * the service takes there. */
+const VEIL_FS = [
+    '#version 100',
+    'precision mediump float;',
+    'varying vec2 v_uv;',
+    'void main() { gl_FragColor = vec4(0.0); }'
+].join('\n');
+const VEIL_RECT = { x: 0, y: 0, w: 64, h: 32 };
+
 /* The calibration grid over the whole panel: a line every 40 px, brighter
  * every 200 px, the rect in green, and what the limits keep clear tinted red.
  * u_rect: x, y, w, h; u_limits: left, bottom. */
@@ -210,6 +234,7 @@ module.exports = {
     ID: ID,
     LAYOUT: LAYOUT,
     LIMITS: LIMITS,
+    MODES: MODES,
     DEFAULTS: DEFAULTS,
     SHOW_AFTER_MS: SHOW_AFTER_MS,
     HIDE_AFTER_MS: HIDE_AFTER_MS,
@@ -220,5 +245,7 @@ module.exports = {
     mapShowing: mapShowing,
     Debounce: Debounce,
     FRAME_FS: FRAME_FS,
+    VEIL_FS: VEIL_FS,
+    VEIL_RECT: VEIL_RECT,
     GRID_FS: GRID_FS
 };

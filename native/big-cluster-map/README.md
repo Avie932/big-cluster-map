@@ -1,15 +1,31 @@
 # Big cluster map
 
-Shows the phone's map from **Maps on cluster** bigger on an iDrive 7
-instrument cluster: over the rev counter and the media widget, from just
-right of the speedometer to near the cluster's right edge. The speedometer,
-the speed readout and the bottom bar (gear, drive mode, speed limit,
-outside temperature, range) always stay BMW's.
+Shows the phone's map from **Maps on cluster** on an iDrive 7 instrument
+cluster in one of two modes:
+
+- **behind** (the default): the map where BMW's own navigation map goes,
+  behind both gauges, with the media widget taken off so nothing hides it.
+  Every BMW readout stays in front of it: gauges, speed, gear, warnings.
+- **big**: the map bigger, over the rev counter, from just right of the
+  speedometer to near the cluster's right edge. The speedometer, the speed
+  readout and the bottom bar (gear, drive mode, speed limit, outside
+  temperature, range) stay BMW's.
 
 Made for, and so far only laid out on, a **1 Series F40** cluster in its
 Comfort view. **Not tested on a car yet.**
 
-## How it works
+## How behind works
+
+- The map stays in BMW's map area, under the gauges, where Maps on cluster
+  draws it.
+- While the map shows, an invisible layer (it draws nothing) keeps
+  cluster-render's `panel` target on screen. While `panel` is on screen
+  the cluster takes its media widget (slot 0x200) off, and puts it back
+  when `panel` goes (cluster-render README.md "Preloading", seen on a car).
+- When the map stops (no phone, no route), the layer hides and the media
+  widget comes back about 8 s later (5 s here, 3 s of `panel`'s linger).
+
+## How big works
 
 - It hosts the map (cluster-render PROTOCOL.md "Hosting from layers") on
   cluster-render's `panel` target, 1920x720 over BMW's gauges, in one rect.
@@ -41,6 +57,7 @@ Over SSH, as root, on the head unit:
 
 ```sh
 node /var/opt/big-cluster-map/current/big_map.js show
+node /var/opt/big-cluster-map/current/big_map.js set mode=big      # or mode=behind
 node /var/opt/big-cluster-map/current/big_map.js calibrate on
 node /var/opt/big-cluster-map/current/big_map.js set x=700 y=40 w=1180 h=580
 node /var/opt/big-cluster-map/current/big_map.js calibrate off
@@ -51,10 +68,11 @@ node /var/opt/big-cluster-map/current/big_map.js reset
 
 | Setting | Default | |
 |---|---|---|
-| `enabled` | on | the big map at all |
-| `x`, `y`, `w`, `h` | 700, 40, 1180, 580 | the rect in the cluster's 1920x720 pixels; `w` is rounded down to a multiple of 4, `h` to even |
-| `safe_margin` | 48 | how far inside the rect the phone keeps the car arrow and the route |
-| `frame` | on | the line and fade round the map (the rounded corners stay) |
+| `enabled` | on | the tool at all |
+| `mode` | behind | `behind` or `big` |
+| `x`, `y`, `w`, `h` | 700, 40, 1180, 580 | big: the rect in the cluster's 1920x720 pixels; `w` is rounded down to a multiple of 4, `h` to even |
+| `safe_margin` | 48 | big: how far inside the rect the phone keeps the car arrow and the route |
+| `frame` | on | big: the line and fade round the map (the rounded corners stay) |
 | `calibrate` | off | a grid over the whole cluster: a line every 40 px, yellow every 200 px, the rect in green, what the limits keep clear in red |
 
 They are in `/var/opt/big-cluster-map/config.json`, kept across updates;
@@ -87,7 +105,10 @@ gives the cluster back as it was.
 
 ## Known limits
 
-- If you choose Assisted Driving View as the cluster's central display
+- behind: that `panel` on screen takes the media widget off was seen on a
+  car (cluster-render README.md); on an F40's cluster it is not checked yet. If the widget stays,
+  the tool changes nothing you can see.
+- big: if you choose Assisted Driving View as the cluster's central display
   area, the big map does not know it and still covers the right side;
   disable it for that.
 - In Sport view the cluster's gauges are laid out differently; the rect is
