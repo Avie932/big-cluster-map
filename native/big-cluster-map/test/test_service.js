@@ -87,12 +87,14 @@ async function main() {
     const bm = new BigMap({ ClusterRender: ClusterRender, layouts: layouts, fs: fs, now: () => now,
         log: (s) => lines.push(s), configPath: CONFIG, statusPath: STATUS, socketPath: SOCK });
 
-    await t('starts with the frame hidden, the grid hidden, nothing hosted', async () => {
+    await t('big mode: starts with the frame, the veil and the grid hidden, nothing hosted', async () => {
+        fs.writeFileSync(CONFIG, JSON.stringify({ mode: 'big' }));
         bm.start();
         await wait(150);
         const layers = ops(svc, 'layer');
-        assert.strictEqual(layers.length, 2, JSON.stringify(layers));
-        const frame = layers[0], grid = layers[1];
+        assert.strictEqual(layers.length, 3, JSON.stringify(layers));
+        const frame = layers[0], veil = layers[1], grid = layers[2];
+        assert.strictEqual(veil.visible, 0);
         assert.strictEqual(frame.target, 'panel');
         assert.strictEqual(frame.kind, 'effect');
         assert.strictEqual(frame.visible, 0);
@@ -173,14 +175,14 @@ async function main() {
         bm.tick();
         await wait();
         const hosts = ops(svc, 'host').length;
-        fs.writeFileSync(CONFIG, JSON.stringify({ x: 650, y: 20, w: 1001, h: 601, calibrate: true }));
+        fs.writeFileSync(CONFIG, JSON.stringify({ mode: 'big', x: 650, y: 20, w: 1001, h: 601, calibrate: true }));
         now += 500;
         writeStatus('showing', now);
         bm.tick();
         await wait();
         const sets = ops(svc, 'set');
         assert.ok(sets.some((m) => m.x === 650 && m.y === 20 && m.w === 1000 && m.h === 600), JSON.stringify(sets));
-        assert.ok(sets.some((m) => m.visible === 1 && m.ref === 2), 'the grid shown');
+        assert.ok(sets.some((m) => m.visible === 1 && m.ref === 3), 'the grid shown');
         const u = ops(svc, 'uniform').filter((m) => m.name === 'u_size');
         assert.strictEqual(u[u.length - 1].v, '1000 600');
         assert.strictEqual(ops(svc, 'host').length, hosts + 1);
@@ -190,7 +192,7 @@ async function main() {
     });
 
     await t('settings that would cover the speedometer or the bottom bar are held back', async () => {
-        fs.writeFileSync(CONFIG, JSON.stringify({ x: 0, y: 0, w: 1920, h: 720 }));
+        fs.writeFileSync(CONFIG, JSON.stringify({ mode: 'big', x: 0, y: 0, w: 1920, h: 720 }));
         bm.tick();
         await wait();
         const h = last(svc, 'host');
@@ -199,7 +201,7 @@ async function main() {
 
     await t('disabled: the map goes back at once', async () => {
         const unhosts = ops(svc, 'unhost').length;
-        fs.writeFileSync(CONFIG, JSON.stringify({ enabled: false }));
+        fs.writeFileSync(CONFIG, JSON.stringify({ mode: 'big', enabled: false }));
         bm.tick();
         await wait();
         assert.strictEqual(ops(svc, 'unhost').length, unhosts + 1);
@@ -212,7 +214,7 @@ async function main() {
     });
 
     await t('a reconnect of cluster-render sends the layers again, the host only while shown', async () => {
-        fs.writeFileSync(CONFIG, JSON.stringify({}));
+        fs.writeFileSync(CONFIG, JSON.stringify({ mode: 'big' }));
         writeStatus('showing', now);
         bm.tick();
         now += 1100;
@@ -224,15 +226,60 @@ async function main() {
         svc.sock.destroy();
         await wait(600);
         assert.ok(ops(svc, 'hello').length === 1, JSON.stringify(svc.msgs.map((m) => m.op)));
-        assert.strictEqual(ops(svc, 'layer').length, 2);
+        assert.strictEqual(ops(svc, 'layer').length, 3);
         assert.strictEqual(ops(svc, 'host').length, 1, 'the client library sends the host again');
+    });
+
+    await t('behind mode while the big map shows: the map goes back under the gauges, the veil shows', async () => {
+        assert.ok(bm.showing);
+        svc.msgs.length = 0;
+        const reg = registered.length;
+        fs.writeFileSync(CONFIG, JSON.stringify({ mode: 'behind' }));
+        now += 500;
+        writeStatus('showing', now);
+        bm.tick();
+        await wait();
+        assert.deepStrictEqual(ops(svc, 'unhost').map((m) => m.target), ['map']);
+        assert.strictEqual(ops(svc, 'host').length, 0);
+        const sets = ops(svc, 'set');
+        assert.ok(sets.some((m) => m.ref === 1 && m.visible === 0), 'the frame hidden: ' + JSON.stringify(sets));
+        assert.ok(sets.some((m) => m.ref === 2 && m.visible === 1), 'the veil shown: ' + JSON.stringify(sets));
+        assert.strictEqual(registered.length, reg, 'no layout registered for behind');
+        assert.ok(bm.showing);
+    });
+
+    await t('behind mode: the veil goes with the map, and comes back with it, never hosting', async () => {
+        svc.msgs.length = 0;
+        writeStatus('idle', now);
+        now += 500;
+        bm.tick();
+        now += core.HIDE_AFTER_MS;
+        bm.tick();
+        await wait();
+        assert.ok(ops(svc, 'set').some((m) => m.ref === 2 && m.visible === 0), JSON.stringify(svc.msgs));
+        assert.ok(!bm.showing);
+        writeStatus('showing', now);
+        bm.tick();
+        now += 1100;
+        writeStatus('showing', now);
+        bm.tick();
+        await wait();
+        assert.ok(ops(svc, 'set').some((m) => m.ref === 2 && m.visible === 1));
+        assert.strictEqual(ops(svc, 'host').length, 0);
+        assert.strictEqual(ops(svc, 'unhost').length, 0);
+    });
+
+    await t('behind mode: the veil draws nothing, in a corner, under everything', async () => {
+        const veil = { fs: core.VEIL_FS, rect: core.VEIL_RECT };
+        assert.ok(/gl_FragColor = vec4\(0\.0\)/.test(veil.fs));
+        assert.deepStrictEqual(veil.rect, { x: 0, y: 0, w: 64, h: 32 });
     });
 
     await t('stop takes the map back and closes', async () => {
         svc.msgs.length = 0;
         bm.stop();
         await wait();
-        assert.strictEqual(ops(svc, 'unhost').length, 1);
+        assert.ok(ops(svc, 'set').some((m) => m.ref === 2 && m.visible === 0), JSON.stringify(svc.msgs));
     });
 
     svc.server.close();

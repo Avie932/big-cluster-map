@@ -13,6 +13,14 @@ t('defaults are valid and unchanged', () => {
     assert.deepStrictEqual(r.notes, []);
 });
 
+t('the mode is behind by default, big on request, anything else the default', () => {
+    assert.strictEqual(core.DEFAULTS.mode, 'behind');
+    assert.strictEqual(core.normalize({ mode: 'big' }).cfg.mode, 'big');
+    const r = core.normalize({ mode: 'huge' });
+    assert.strictEqual(r.cfg.mode, 'behind');
+    assert.ok(r.notes.some((s) => /mode huge/.test(s)));
+});
+
 t('a broken value takes the default', () => {
     const r = core.normalize({ x: 'abc', w: null, enabled: 'maybe' });
     assert.strictEqual(r.cfg.x, core.DEFAULTS.x);
