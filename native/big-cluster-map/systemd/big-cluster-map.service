@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=big-cluster-map: the phone's map from Maps on cluster, bigger on the iDrive 7 cluster
+RequiresMountsFor=/var/opt
+After=local-fs.target cluster-render.socket waze-on-cluster.service waze-on-cluster-patchd.service
+
+[Service]
+# Root: its runtime map layout is registered with Maps on cluster's patchd,
+# whose claim for a tool is root's (waze-on-cluster README.md "Map layouts").
+# It only draws on cluster-render's panel and reads /run/waze-on-cluster/status.json.
+ExecStartPre=-/bin/mkdir -p /var/opt/big-cluster-map
+ExecStart=/usr/bin/node /var/opt/big-cluster-map/current/big_map.js
+Restart=always
+RestartSec=5
+StandardOutput=journal
+Slice=standard.slice
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target
