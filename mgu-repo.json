@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "components": [
+    {
+      "id": "big-cluster-map",
+      "kind": "tool",
+      "path": "native/big-cluster-map",
+      "title": "Big cluster map",
+      "description": "The phone's map from Maps on cluster, bigger on the iDrive 7 cluster: over the rev counter, the speedometer and the bottom bar stay visible. Made for a 1 Series F40.",
+      "texts": {
+        "fr": {
+          "title": "Grande carte au compteur",
+          "description": "La carte du téléphone (Maps on cluster) en grand sur le compteur iDrive 7 : à la place du compte-tours, la vitesse et le bandeau du bas restent visibles. Fait pour une Série 1 F40."
+        }
+      },
+      "requires": {
+        "waze-on-cluster": "0.18.0",
+        "cluster-render": "0.10.0"
+      },
+      "uninstallable": true,
+      "mguHmi": ["ID7"]
+    }
+  ]
+}
